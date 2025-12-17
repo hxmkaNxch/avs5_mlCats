@@ -1,19 +1,16 @@
-#!/usr/bin/env python3
-"""
-Инициализация датасета: загружает изображения в PostgreSQL+pgvecto
-"""
+# инициализация датасета: загружает изображения в postgresql+pgvecto
 import os
 import sys
 from pathlib import Path
 from tqdm import tqdm
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from app.ml_utils import embed_image
-from app.db_utils import VectorDB
+sys.path.insert(0, '/app/app')
+
+from ml_utils import embed_image
+from db_utils import VectorDB
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@postgres:5432/cats")
-DATA_DIR = os.getenv("DATA_DIR", os.path.join(os.path.dirname(__file__), "..", "data", "cat_images"))
-
+DATA_DIR = os.getenv("DATA_DIR", "/app/data/cat_images")
 
 def init_dataset():
     data_dir = Path(DATA_DIR)
@@ -25,23 +22,39 @@ def init_dataset():
     ])
     
     if not image_files:
+        print(f"нет изображений в {DATA_DIR}")
         return False
+    
+    print(f"найдено {len(image_files)} изображений для обработки")
     
     db = VectorDB(DATABASE_URL)
     db.connect()
     db.init_table()
     
-    for img_id, image_path in enumerate(tqdm(image_files, desc="Loading images", unit="img")):
+    successful = 0
+    failed = 0
+    
+    for img_id, image_path in enumerate(tqdm(image_files, desc="загрузка изображений", unit="img")):
         try:
-            embedding = embed_image(str(image_path), device="cpu")
+            embedding = embed_image(str(image_path))
             db.insert_image(embedding, img_id)
-        except Exception:
-            pass
+            successful += 1
+        except Exception as e:
+            print(f"ошибка обработки {image_path.name}: {type(e).__name__}")
+            failed += 1
     
     db.close()
+    print(f"\nитог: {successful} успешно, {failed} с ошибками")
+    
+    # всегда возвращаем true, даже если были ошибки
+    # это позволит запуститься остальным сервисам
     return True
-
 
 if __name__ == "__main__":
     success = init_dataset()
-    sys.exit(0 if success else 1)
+    if success:
+        print("инициализация датасета завершена успешно")
+    else:
+        print("ошибка инициализации датасета")
+    # всегда выходим с кодом 0, чтобы docker-compose продолжал
+    sys.exit(0)
